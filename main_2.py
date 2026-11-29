@@ -16,6 +16,16 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+CRITERION_NAME_MAPPING = {
+    "Сотрудник сказал, что сервис перевод пенсии в Сбер бесплатный": (
+        "Сотрудник сказал, что сервис «Перевод пенсии в Сбер» платный"
+    ),
+}
+
+
+renamed_criteria = 0
+
+
 def load_json(path: Path) -> list[dict[str, Any]]:
     """Загружает JSON-массив и проверяет его структуру."""
 
@@ -36,11 +46,12 @@ def load_json(path: Path) -> list[dict[str, Any]]:
 
 def normalize_name(value: Any) -> str | None:
     """
-    Проверяет название критерия.
+    Проверяет и нормализует название критерия.
 
-    Сохраняет исходные пробелы и переносы строк,
-    чтобы название не отличалось от исходного значения.
+    Переименовывает критерии согласно CRITERION_NAME_MAPPING.
     """
+
+    global renamed_criteria
 
     if not isinstance(value, str):
         return None
@@ -51,7 +62,15 @@ def normalize_name(value: Any) -> str | None:
     if value.strip().lower() == "fork":
         return None
 
-    return value
+    normalized_name = CRITERION_NAME_MAPPING.get(
+        value.strip(),
+        value,
+    )
+
+    if normalized_name != value:
+        renamed_criteria += 1
+
+    return normalized_name
 
 
 def normalize_answer(value: Any) -> str:
@@ -148,18 +167,6 @@ def build_part_system_prompt(
 ) -> str:
     """
     Формирует входной JSON для модели.
-
-    Структура соответствует системному промпту:
-    {
-        "data": {
-            "dialogue": "..."
-        },
-        "premarkup": {
-            "classes": [
-                {"name": "..."}
-            ]
-        }
-    }
     """
 
     dialogue = get_dialogue(item)
@@ -190,8 +197,7 @@ def extract_results(
     """
     Извлекает все эталонные критерии.
 
-    Сохраняет как положительные, так и отрицательные ответы,
-    поскольку оценка выполняется по каждому критерию.
+    Сохраняет как положительные, так и отрицательные ответы.
     """
 
     source_result = item.get("result") or {}
@@ -281,6 +287,9 @@ def process_pool(
     output_path: Path,
 ) -> None:
     """Обрабатывает один пул и сохраняет подготовленный датасет."""
+
+    global renamed_criteria
+    renamed_criteria = 0
 
     if not input_path.exists():
         logger.warning(
@@ -390,6 +399,7 @@ def process_pool(
     logger.info("Объектов с несовпадением критериев: %d", mismatched_items)
     logger.info("Уникальных входных критериев: %d", total_classes)
     logger.info("Всего эталонных критериев: %d", total_results)
+    logger.info("Переименовано подкритериев: %d", renamed_criteria)
     logger.info("Положительных критериев (answer=1): %d", positive_results)
     logger.info("Отрицательных критериев (answer=0): %d", negative_results)
 
